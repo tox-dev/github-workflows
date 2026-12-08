@@ -148,7 +148,9 @@ How the read-only job runs:
    `exclude-newer`.
 1. Runs `bump-deps-index` once per `files` line.
 1. Runs [`refresh-release-lock`](locked-tools.md#refresh-release-lock) to upgrade the lock with Nab. A lock whose only
-   change is Nab's `created-at` stamp is restored, so a timestamp alone never opens a pull request.
+   change is Nab's run stamps is restored, so a refresh of a current lock that moves no pin opens no pull request. The
+   run stamps are `created-at` and, while no file besides the locks changed, the input hashes, which a relative cutoff
+   moves along with `created-at`.
 1. Runs [`cooled-prek`](locked-tools.md#run-prek-under-the-cutoff-cooled-prek) `run --all-files` once. Hooks may rewrite
    files; a hook failure that changes nothing fails the job, and the pull request's checks verify the rewritten result.
    Put a repository's own formatting, README generation, and other steps in its prek hooks.

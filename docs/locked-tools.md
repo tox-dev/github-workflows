@@ -172,8 +172,11 @@ Output `path`: the constraints file.
 token.
 
 - `mode: refresh` (default) installs the newest Nab under the cutoff, upgrades the full primary lock and the optional
-  secondary lock, and writes `$RUNNER_TEMP/maintenance.patch` if a lock changes. A lock whose only change is Nab's
-  `created-at` stamp is restored and produces no patch.
+  secondary lock, and writes `$RUNNER_TEMP/maintenance.patch` if a lock changes. A lock whose only change is Nab's run
+  stamps is restored and produces no patch: `created-at` and, while no file besides the locks changed, the
+  `all-inputs-sha256` and `selection-inputs-sha256` input hashes, which a relative cutoff moves along with `created-at`.
+  The hashes also cover every file Nab reads, such as a workspace member's `pyproject.toml`, so any other change keeps
+  them.
 - With `drop-redundant-exceptions: true` in refresh mode, it first deletes each `packages.<name>.uploaded-prior-to`
   exception in `pyproject.toml` and `nab.toml` that the refreshed lock no longer needs: one dated at or before the
   project's cutoff counted from now. The exception goes with the comment block directly above it, or only the value and

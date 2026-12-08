@@ -182,13 +182,18 @@ runs:
           echo "Lock created-at kept: ${dropped_files[*]} dropped cutoff exceptions"
           paths+=("${dropped_files[@]}")
         elif [[ "$MODE" != check ]]; then
+          stamps=created-at
+          if git diff --quiet -- . "${paths[@]/#/:(exclude)}"; then
+            # A relative cutoff moves the input hashes with created-at, but they also cover every file Nab reads.
+            stamps='created-at|all-inputs-sha256|selection-inputs-sha256'
+          fi
           for lock in "${paths[@]}"; do
             git diff --quiet -- "$lock" && continue
-            # Nab stamps created-at on every run; a lock that differs only there carries no dependency change.
-            real=$(git diff -U0 --no-color -- "$lock" | grep -cvE '^(\+\+\+|---|@@|diff |index )|^[-+]created-at = |^ ' || true)
+            # Nab stamps every run; a lock that differs only in those stamps carries no dependency change.
+            real=$(git diff -U0 --no-color -- "$lock" | grep -cvE "^(\+\+\+|---|@@|diff |index )|^[-+]($stamps) = |^ " || true)
             if [[ "$real" == 0 ]]; then
               git checkout -- "$lock"
-              echo "Lock change dropped: only created-at moved in $lock"
+              echo "Lock change dropped: only Nab's run stamps moved in $lock"
             fi
           done
         fi

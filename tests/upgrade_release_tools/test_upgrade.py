@@ -1,5 +1,6 @@
 import os
 import subprocess
+import textwrap
 from pathlib import Path
 from typing import Final
 
@@ -98,6 +99,49 @@ def test_upgrade_restores_a_lock_whose_only_change_is_its_anchor(
     assert run(anchored_lock, "git", "status", "--porcelain").stdout == ""
 
 
+@pytest.mark.parametrize("additional_lock", ["", "pylock.build.toml"])
+def test_upgrade_restores_a_lock_whose_input_hashes_moved_with_its_anchor(
+    stamped_lock: Path, tmp_path: Path, action_scripts: Path, additional_lock: str
+) -> None:
+    if additional_lock:
+        (stamped_lock / additional_lock).write_text(run(stamped_lock, "git", "show", "HEAD:pylock.toml").stdout)
+        run(stamped_lock, "git", "add", additional_lock)
+        run(stamped_lock, "git", "commit", "-m", "Add secondary lock")
+        (stamped_lock / additional_lock).write_text((stamped_lock / "pylock.toml").read_text())
+
+    result = execute(
+        stamped_lock,
+        refresh_script(action_scripts, "lock"),
+        tmp_path,
+        MODE="refresh",
+        ADDITIONAL_LOCK=additional_lock,
+        GITHUB_OUTPUT=str(tmp_path / "output"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "output").read_text() == "changed=false\n"
+    assert run(stamped_lock, "git", "status", "--porcelain").stdout == ""
+
+
+@pytest.mark.parametrize("changed", ["pyproject.toml", "nab.toml", "packages/member/pyproject.toml"])
+def test_upgrade_keeps_input_hashes_that_a_changed_input_moved(
+    stamped_lock: Path, tmp_path: Path, action_scripts: Path, changed: str
+) -> None:
+    track_and_change(stamped_lock, changed)
+
+    result = execute(
+        stamped_lock,
+        refresh_script(action_scripts, "lock"),
+        tmp_path,
+        MODE="refresh",
+        GITHUB_OUTPUT=str(tmp_path / "output"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "output").read_text() == "changed=true\n"
+    assert '+all-inputs-sha256 = "new"' in (tmp_path / "maintenance.patch").read_text()
+
+
 def test_upgrade_keeps_the_lock_anchor_that_dropped_exceptions_need(
     anchored_lock: Path, tmp_path: Path, action_scripts: Path
 ) -> None:
@@ -131,6 +175,37 @@ def anchored_lock(lock_repository: Path) -> Path:
     run(lock_repository, "git", "commit", "-m", "Add lock")
     lock.write_text(lock.read_text().replace("2026-11-03", "2026-11-17"))
     return lock_repository
+
+
+@pytest.fixture
+def stamped_lock(lock_repository: Path) -> Path:
+    lock = lock_repository / "pylock.toml"
+    lock.write_text(
+        textwrap.dedent(
+            """\
+            lock-version = "1.0"
+            [tool.nab]
+            created-at = 2026-11-03T00:00:00Z
+            [tool.nab.validation]
+            all-inputs-sha256 = "old"
+            selection-inputs-sha256 = "old"
+            contents-sha256 = "same"
+            """
+        )
+    )
+    run(lock_repository, "git", "add", ".")
+    run(lock_repository, "git", "commit", "-m", "Add lock")
+    lock.write_text(lock.read_text().replace("2026-11-03", "2026-11-17").replace('"old"', '"new"'))
+    return lock_repository
+
+
+def track_and_change(repository: Path, name: str) -> None:
+    source = repository / name
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(source.read_text() if source.exists() else "")
+    run(repository, "git", "add", name)
+    run(repository, "git", "commit", "--allow-empty", "-m", f"Track {name}")
+    source.write_text(source.read_text() + "# changed\n")
 
 
 def execute(repository: Path, script: Path, tmp_path: Path, **environment: str) -> subprocess.CompletedProcess[str]:
