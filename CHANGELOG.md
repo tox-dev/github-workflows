@@ -2,6 +2,34 @@
 
 <!-- towncrier release notes start -->
 
+<a name="release-6-9-0"></a>
+
+## 6.9.0 (2026-12-08)
+
+<a name="release-6-9-0-added"></a>
+
+### Added
+
+- `update-python-dependencies` now drops the cutoff exceptions the refreshed lock no longer needs and checks the rest,
+  as `upgrade-release-tools` does, so a repository needs only one of the two
+  ([#89](https://github.com/tox-dev/github-workflows/pull/89)) by [@gaborbernat](https://github.com/gaborbernat).
+
+<a name="release-6-9-0-changes"></a>
+
+### Changes
+
+- A scheduled `update-python-dependencies` run now fails on a cutoff exception without an `# expires` comment, on an
+  expired one the refreshed lock still needs, and on an `uploaded-prior-to` in `[[tool.nab.package-rules]]`
+  ([#89](https://github.com/tox-dev/github-workflows/pull/89)) by [@gaborbernat](https://github.com/gaborbernat).
+
+<a name="release-6-9-0-fixed"></a>
+
+### Fixed
+
+- Maintenance pull requests are no longer opened when a refreshed Nab lock differs from the committed one only in
+  `created-at` and the input hashes that a relative cutoff moves with it
+  ([#89](https://github.com/tox-dev/github-workflows/pull/89)) by [@gaborbernat](https://github.com/gaborbernat).
+
 <a name="release-6-8-9"></a>
 
 ## 6.8.9 (2026-11-25)
