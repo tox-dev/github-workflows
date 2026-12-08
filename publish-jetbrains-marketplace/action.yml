@@ -214,15 +214,15 @@ runs:
         else
           echo "Uploading ${ARCHIVE##*/} to Marketplace plugin $PLUGIN_ID, channel Stable (channel input is empty)"
         fi
-        status=$(curl --fail-with-body --max-time 120 --no-progress-meter --write-out '%{http_code}' \
+        if ! status=$(curl --fail-with-body --max-time 120 --no-progress-meter --write-out '%{http_code}' \
           --output "$RUNNER_TEMP/marketplace-response.json" \
           --config <(printf 'header = "Authorization: Bearer %s"\n' "$PUBLISH_TOKEN") \
           --form "pluginId=$PLUGIN_ID" --form "file=@${upload_file##*/};filename=plugin.zip" --form "channel=$CHANNEL" \
-          https://plugins.jetbrains.com/api/updates/upload) || {
+          https://plugins.jetbrains.com/api/updates/upload); then
           echo "::error::Marketplace upload failed with HTTP ${status:-none}; response follows" >&2
           cat "$RUNNER_TEMP/marketplace-response.json" >&2
           exit 1
-        }
+        fi
         if [[ "$status" != 2?? ]]; then
           echo "::error::Marketplace upload returned HTTP $status instead of 2xx; response follows" >&2
           cat "$RUNNER_TEMP/marketplace-response.json" >&2
