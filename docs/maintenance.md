@@ -11,6 +11,9 @@ merges it.
 | `update-python-dependencies.yaml` | You also want dependency floors in `pyproject.toml`, `tox.toml` and similar bumped.       |
 | `open-maintenance-pr.yaml`        | Your own read-only job generates some other change, such as regenerated diagrams.         |
 
+Call one of the first two, not both. Each upgrades `pylock.toml` and drops the cutoff exceptions it no longer needs, so
+calling both opens two pull requests that conflict on the lock. `update-python-dependencies` has no secondary lock.
+
 All three need the same setup:
 
 - A repository-only release App with Contents and Pull requests write access, installed on this repository only.
@@ -132,7 +135,7 @@ jobs:
 | `fresh-groups`          | `project test`                                                   | Groups `kind: library` keeps fresh. `project` means the `[project]` runtime dependencies and extras. Names are validated; ignored for `app`; `library` needs at least one.                                                        |
 | `exclude-newer`         | `7 days`                                                         | Cutoff for installing `bump-deps-index` and the locked tools. The tool is tooling, so the default keeps it cooled.                                                                                                                |
 | `exclude-newer-package` | empty                                                            | Newline-separated `name=date` overrides; a dated entry admits a tool release younger than the cutoff.                                                                                                                             |
-| `allowed-paths`         | empty                                                            | Newline-separated globs for files a repository hook rewrites, such as a generated README. `pylock.toml` and every path in `files` are always allowed.                                                                             |
+| `allowed-paths`         | empty                                                            | Newline-separated globs for files a repository hook rewrites, such as a generated README. `pylock.toml`, `pyproject.toml`, `nab.toml` and every path in `files` are always allowed.                                               |
 | `branch`                | `update-python-dependencies`                                     | Passed to `open-maintenance-pr`.                                                                                                                                                                                                  |
 | `title`                 | `Update Python dependencies`                                     | Pull request title and commit subject.                                                                                                                                                                                            |
 | `body`                  | `Update dependency floors and the lock from the scheduled scan.` | Pull request body.                                                                                                                                                                                                                |
@@ -147,8 +150,11 @@ How the read-only job runs:
    `bump-deps-index` (a release that supports `--exclude-newer-group` and `--exclude-newer-package`) under
    `exclude-newer`.
 1. Runs `bump-deps-index` once per `files` line.
-1. Runs [`refresh-release-lock`](locked-tools.md#refresh-release-lock) to upgrade the lock with Nab. A lock whose only
-   change is Nab's `created-at` stamp is restored, so a timestamp alone never opens a pull request.
+1. Runs [`refresh-release-lock`](locked-tools.md#refresh-release-lock) to upgrade the lock with Nab, with
+   `drop-redundant-exceptions: true`, then [`check-nab-exceptions`](locked-tools.md#expire-cutoff-exceptions), as
+   `upgrade-release-tools` does. A lock whose only change is Nab's run stamps is restored, so a refresh of a current
+   lock that moves no pin opens no pull request. The run stamps are `created-at` and, while no file besides the locks
+   changed, the input hashes, which a relative cutoff moves along with `created-at`.
 1. Runs [`cooled-prek`](locked-tools.md#run-prek-under-the-cutoff-cooled-prek) `run --all-files` once. Hooks may rewrite
    files; a hook failure that changes nothing fails the job, and the pull request's checks verify the rewritten result.
    Put a repository's own formatting, README generation, and other steps in its prek hooks.

@@ -169,7 +169,7 @@ jobs:
           printf 'cutoff=%s\n' "$cutoff" >>"$GITHUB_OUTPUT"
           {
             echo 'allowed-paths<<ALLOWED_PATHS_EOF'
-            printf '%s\n' pylock.toml "${bumped[@]}" "$ALLOWED_EXTRA"
+            printf '%s\n' pylock.toml pyproject.toml nab.toml "${bumped[@]}" "$ALLOWED_EXTRA" | awk '!seen[$0]++'
             echo 'ALLOWED_PATHS_EOF'
           } >>"$GITHUB_OUTPUT"
       - id: tools
@@ -231,20 +231,13 @@ jobs:
         with:
           exclude-newer: ${{ inputs.exclude-newer }}
           exclude-newer-package: ${{ inputs.exclude-newer-package }}
+          drop-redundant-exceptions: true
+      - name: 📅 Check cutoff exception expiry
+        uses: $/check-nab-exceptions
       - name: ⏳ Wait for prek hooks
         wait: install-hooks
       - name: 📑 Stage dependency changes
-        run: |
-          set -euo pipefail
-          while read -r lock; do
-            # Nab stamps created-at on every run; a lock that differs only there carries no dependency change.
-            real=$(git diff -U0 --no-color -- "$lock" | grep -cvE '^(\+\+\+|---|@@|diff |index )|^[-+]created-at = |^ ' || true)
-            if [[ "$real" == 0 ]]; then
-              git checkout -- "$lock"
-              echo "Lock change dropped: only created-at moved in $lock"
-            fi
-          done < <(git diff --name-only -- '*pylock*.toml')
-          git add --all
+        run: git add --all
       - id: hooks
         name: 🧹 Run repository hooks
         continue-on-error: true
