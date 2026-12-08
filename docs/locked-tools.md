@@ -66,15 +66,15 @@ rejected, since the check does not read those tables; move it to a package table
 Pick a date that outlives the next weekly refresh and the merge of its pull request. A relative cutoff such as `P7D`
 counts from the committed lock's `created-at`, not from today, so the exception stays needed while the lock keeps its
 anchor, however old the package gets. Only a refresh moves the anchor. Take the upload date, add the cutoff, move to the
-next scheduled `upgrade-release-tools` run, and add a week to merge its pull request. For the example above, a
-2026-11-02 upload under `P7D` with a Tuesday schedule is first admitted by the 2026-11-10 refresh, so the comment says
-2026-11-17. That refresh deletes the exception itself, so you do not have to.
+next scheduled `upgrade-release-tools` or `update-python-dependencies` run, and add a week to merge its pull request.
+For the example above, a 2026-11-02 upload under `P7D` with a Tuesday schedule is first admitted by the 2026-11-10
+refresh, so the comment says 2026-11-17. That refresh deletes the exception itself, so you do not have to.
 
 The check runs in three places:
 
-- `upgrade-release-tools.yaml`, after the refresh has dropped the exceptions the refreshed lock no longer needs. A
-  scheduled run fails on an undated exception, or an expired one the new anchor still needs, even when no release input
-  changed.
+- `upgrade-release-tools.yaml` and `update-python-dependencies.yaml`, after the refresh has dropped the exceptions the
+  refreshed lock no longer needs. A scheduled run fails on an undated exception, or an expired one the new anchor still
+  needs, even when no release input changed.
 
 - `refresh-release-lock` in `check` mode, which `validate-news` calls when a pull request changes `pyproject.toml`,
   `pylock.toml`, a root `pylock.*.toml`, or `nab.toml`.

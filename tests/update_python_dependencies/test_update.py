@@ -80,7 +80,13 @@ def validate(
 def test_allowed_paths_extend_the_lock_and_config_files(repository: Path, tmp_path: Path) -> None:
     result, outputs = validate(repository, tmp_path)
     assert result.returncode == 0, result.stderr
-    assert outputs["allowed-paths"].splitlines() == ["pylock.toml", "pyproject.toml", "tox.toml", "docs/*.md"]
+    assert outputs["allowed-paths"].splitlines() == [
+        "pylock.toml",
+        "pyproject.toml",
+        "nab.toml",
+        "tox.toml",
+        "docs/*.md",
+    ]
 
 
 def test_validated_inputs_are_handed_to_later_steps(repository: Path, tmp_path: Path) -> None:
@@ -106,7 +112,7 @@ def test_zero_days_turns_the_bump_cooldown_off(repository: Path, tmp_path: Path)
 def test_empty_extra_paths_add_no_pattern(repository: Path, tmp_path: Path) -> None:
     result, outputs = validate(repository, tmp_path, allowed_paths="")
     assert result.returncode == 0, result.stderr
-    assert outputs["allowed-paths"].splitlines() == ["pylock.toml", "pyproject.toml", "tox.toml"]
+    assert outputs["allowed-paths"].splitlines() == ["pylock.toml", "pyproject.toml", "nab.toml", "tox.toml"]
 
 
 @pytest.mark.parametrize(
@@ -270,6 +276,14 @@ def test_locked_tools_install_beside_the_bump(workflow: JsonObject) -> None:
         < names.index("⏳ Wait for locked release tools")
         < names.index("🔒 Refresh release lock")
     )
+
+
+def test_refresh_drops_redundant_exceptions_and_checks_expiry(workflow: JsonObject) -> None:
+    names = [item.get("name") for item in steps(workflow, "generate")]
+
+    assert at(step(workflow, "generate", "🔒 Refresh release lock"), "with", "drop-redundant-exceptions") == "true"
+    assert step(workflow, "generate", "📅 Check cutoff exception expiry")["uses"] == "$/check-nab-exceptions"
+    assert names.index("🔒 Refresh release lock") < names.index("📅 Check cutoff exception expiry")
 
 
 def test_repository_hooks_run_once_after_the_lock_refresh(workflow: JsonObject) -> None:

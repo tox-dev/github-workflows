@@ -41,9 +41,10 @@ An `allow-skipped` entry of `required-checks` is not a job ID in the gate's `nee
 
 A `[tool.nab]` cutoff exception has passed its date or has none. Add or extend the `# expires` comment. A package being
 a week old is not enough to delete the exception: the relative cutoff counts from the committed lock's `created-at`, so
-the exception stays needed until a refresh re-anchors the lock, and `upgrade-release-tools` drops it in that refresh's
-pull request. See [Expire cutoff exceptions](locked-tools.md#expire-cutoff-exceptions). Scheduled
-`upgrade-release-tools` runs fail on an expired exception that the refreshed lock still needs.
+the exception stays needed until a refresh re-anchors the lock, and `upgrade-release-tools` or
+`update-python-dependencies` drops it in that refresh's pull request. See
+[Expire cutoff exceptions](locked-tools.md#expire-cutoff-exceptions). Scheduled `upgrade-release-tools` and
+`update-python-dependencies` runs fail on an expired exception that the refreshed lock still needs.
 
 **`check mode needs the Nab version in pylock.toml [tool.nab] nab-version`**
 
