@@ -47,10 +47,12 @@ The repository needs `gradle.properties` with a `pluginVersion=` line, a mise co
 Gradle tasks `buildPlugin`, `verifyPlugin` (taking `-PverifyIde` and `-PverifyVersion`), `compileTestKotlin`,
 `runIdeForUiTests` (with a robot server on port 8082), and `uiTest`.
 
-The build selects exactly one ZIP that matches the version and keeps Gradle's cache off, because the ZIP feeds a signed
-release; the verify and UI-test jobs do use caches. Artifacts: `unsigned-plugin` (30 days),
-`pluginVerifier-result-<label>` per verify entry, and `ui-test-failure` with UI-test reports on failure (14 days). Check
-names: `🏗️ Build unsigned plugin`, `🔍 Verify (<label>)`, `🧪 UI tests`, and `🚦 Required checks pass`.
+The build selects exactly one ZIP that matches the version. With `plugin-version` set it keeps Gradle's cache off,
+because the ZIP feeds a signed release; otherwise it restores the cache, as the verify and UI-test jobs do, so CI
+doesn't download every Gradle plugin dependency from Maven Central, which rate-limits busy runners. Artifacts:
+`unsigned-plugin` (30 days), `pluginVerifier-result-<label>` per verify entry, and `ui-test-failure` with UI-test
+reports on failure (14 days). Check names: `🏗️ Build unsigned plugin`, `🔍 Verify (<label>)`, `🧪 UI tests`, and
+`🚦 Required checks pass`.
 
 ## Sign: `sign-jetbrains-plugin`
 
