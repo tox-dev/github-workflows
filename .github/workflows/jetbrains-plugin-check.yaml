@@ -52,11 +52,12 @@ jobs:
         uses: jdx/mise-action@v5.4.0
         with:
           cache: false
-      # The build feeds the signed release, so Gradle's cache stays off to keep a cached artifact out of it.
+      # A release build skips the cache to keep cached artifacts out of the signed ZIP; other builds use it, because
+      # Maven Central rate-limits runners that download every Gradle plugin dependency on each run.
       - name: ☕ Set up Gradle
         uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          cache-disabled: true
+          cache-disabled: ${{ inputs.plugin-version != '' }}
       - name: 🏷️ Set plugin version
         if: ${{ inputs.plugin-version != '' }}
         env:

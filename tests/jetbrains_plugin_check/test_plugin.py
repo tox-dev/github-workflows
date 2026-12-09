@@ -135,6 +135,12 @@ def test_plugin_version_rejects_sed_metacharacters(tmp_path: Path) -> None:
     assert result.returncode != 0
 
 
+def test_build_skips_gradle_cache_only_for_a_release_version() -> None:
+    assert workflow_step(_WORKFLOW, "build", "☕ Set up Gradle")["with"] == {
+        "cache-disabled": "${{ inputs.plugin-version != '' }}"
+    }
+
+
 def test_verify_matrix_default_checks_python_only(workflow: JsonObject) -> None:
     assert json.loads(text(at(workflow, "on", "workflow_call", "inputs", "verify-matrix", "default"))) == [
         {"label": "PY", "ide": "PY", "version": ""}
