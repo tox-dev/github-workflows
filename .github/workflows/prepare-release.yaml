@@ -25,7 +25,5 @@ jobs:
     with:
       bump: ${{ inputs.bump || 'auto' }}
       dry-run: ${{ inputs.dry-run == true }}
-      # Temporary: release-creator 4.3.2 is younger than seven days. Delete after 2026-11-06.
-      exclude-newer-package: release-creator=2026-10-30T15:13:19Z
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

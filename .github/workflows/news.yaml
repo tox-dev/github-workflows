@@ -26,13 +26,10 @@ jobs:
       - name: 📦 Install release tools
         env:
           EXCLUDE_NEWER: 7 days
-          # Temporary: release-creator 4.3.2 is younger than seven days. Delete after 2026-11-06.
-          EXCLUDE_NEWER_PACKAGE: release-creator=2026-10-30T15:13:19Z
+          # Temporary: release-creator 4.4.1 is younger than seven days. Delete after 2026-12-21.
+          EXCLUDE_NEWER_PACKAGE: release-creator=2026-12-14T03:33:00Z
         run: |
-          tools/install_live_tools.py "$RUNNER_TEMP/release-tools" 'release-creator>=4.1' 'towncrier>=26.9'
+          tools/install_live_tools.py "$RUNNER_TEMP/release-tools" 'release-creator>=4.4.1' 'towncrier>=26.9'
           uv run --no-project --python "$RUNNER_TEMP/release-tools" python tools/expose_locked_commands.py "$RUNNER_TEMP/release-tools"
       - name: 🔍 Validate news fragments
         uses: $/validate-news
-        with:
-          # Temporary: release-creator 4.3.2 is younger than seven days. Delete after 2026-11-06.
-          exclude-newer-package: release-creator=2026-10-30T15:13:19Z
