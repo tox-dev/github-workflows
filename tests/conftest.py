@@ -97,7 +97,7 @@ def nab_executable(tmp_path_factory: pytest.TempPathFactory) -> Path:
     environment = tmp_path_factory.mktemp("nab-tools")
     subprocess.run(
         [str(Path(__file__).resolve().parents[1] / "tools/install_live_tools.py"), str(environment), "nab>=0.0.22"],
-        env=os.environ | {"EXCLUDE_NEWER": "7 days"},
+        env=_safe_environment() | {"EXCLUDE_NEWER": "7 days"},
         check=True,
         capture_output=True,
     )
