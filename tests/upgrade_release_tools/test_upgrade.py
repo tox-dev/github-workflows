@@ -63,6 +63,7 @@ def test_upgrade_hands_the_patch_to_the_maintenance_writer(workflow: JsonObject)
             "artifact-id": "${{ needs.generate-lock.outputs.artifact-id }}",
             "allowed-paths": "pylock.toml\npyproject.toml\nnab.toml\n${{ inputs.additional-lock }}\n",
             "branch": "automation/update-release-tools",
+            "dependabot-group": "${{ inputs.dependabot-group }}",
             "title": "${{ inputs.pull-request-title }}",
             "body": "${{ inputs.pull-request-body }}",
             "labels": "dependencies\nskip news\n",

@@ -60,6 +60,7 @@ jobs:
 | Input                               | Default                                | Purpose                                                                                     |
 | ----------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `pull-request-title`                | `🔧 build(deps): refresh project lock` | Pull request title, also the commit subject.                                                |
+| `dependabot-group`                  | empty                                  | Add the refresh to a [group PR](#combine-updates) if open.                                  |
 | `pull-request-body`                 | `Refresh the project lock.`            | Pull request body.                                                                          |
 | `additional-lock`                   | empty                                  | Basename of a secondary Nab lock, such as `pylock.build.toml`, refreshed in the same PR.    |
 | `additional-lock-groups`            | empty                                  | Dependency groups to select in the secondary lock; empty selects build requirements.        |
@@ -218,6 +219,7 @@ jobs:
 | `artifact-id` **(required)**   |         | ID of the patch artifact from the same workflow run.                                                                   |
 | `allowed-paths` **(required)** |         | Newline-separated shell glob patterns: an exact path or a glob. Dots are literal, and `*` also matches `/`.            |
 | `branch` **(required)**        |         | Branch holding the maintenance commit. A later run force-pushes it with a lease, replacing the earlier commit.         |
+| `dependabot-group`             | empty   | Prefer an open Dependabot PR for this group over the separate maintenance branch.                                      |
 | `base`                         | `main`  | Branch the pull request targets.                                                                                       |
 | `title` **(required)**         |         | Pull request title, also the commit subject.                                                                           |
 | `body`                         | empty   | Pull request body.                                                                                                     |
@@ -225,6 +227,19 @@ jobs:
 
 Secret: `RELEASE_APP_PRIVATE_KEY` (required). The caller grants its job `contents: read`.
 
-Remote effect: one force-pushed commit on `branch` and one pull request into `base`. An open pull request on the same
-branch is updated; two open pull requests on one branch fail. The `open` job records the pull request number, but the
-workflow declares no `workflow_call` output, so the caller cannot read it.
+By default the writer pushes one commit on `branch` and opens one pull request into `base`. An open pull request on the
+same branch is updated. Two open pull requests on one branch fail. The `open` job records the pull request number, but
+the workflow declares no `workflow_call` output, so the caller cannot read it.
+
+### Combine updates
+
+Set `dependabot-group: dependencies` on `upgrade-release-tools` or `open-maintenance-pr` to share a pull request with a
+[Dependabot group](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#multi-ecosystem-groups)
+named `dependencies`. Schedule the refresh after Dependabot. If the group has no open PR by then, the writer uses the
+usual maintenance branch. Leave the input empty to keep the workflows separate.
+
+The writer looks for an open PR from `dependabot[bot]` in the same repository targeting `base`, with a branch like
+`dependabot/dependencies-29c98072ef`. It appends the validated patch to that head and leaves the PR title, description
+and labels alone. It skips a patch already present. The writer never checks out the PR or runs its code. Allow the
+release App to push to the group's branch. Once a second author adds a commit, Dependabot may stop rebasing the PR
+automatically.

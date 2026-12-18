@@ -114,6 +114,19 @@ Use "Re-run failed jobs" rather than a full rerun, so the upload repeats with th
 
 ## Maintenance pull requests
 
+**`multiple Dependabot pull requests for the same group`**
+
+The writer found more than one open PR for the requested group and base branch. Resolve the duplicate before retrying.
+
+**`The Dependabot branch changed during maintenance`** or **`The target branch advanced after patch validation`**
+
+The writer stopped before pushing. Rerun the refresh against the new commits.
+
+**`Maintenance patch conflicts with the Dependabot branch`**
+
+Both updates changed the same file. Resolve the overlap before retrying, or merge the Dependabot PR first and rerun the
+refresh to open a separate PR.
+
 **`None of the provided artifact IDs were found`**
 
 Two maintenance workflows in one run uploaded patch artifacts under the same name. Give each upload a unique name.

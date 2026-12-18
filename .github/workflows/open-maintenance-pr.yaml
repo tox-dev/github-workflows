@@ -2,6 +2,10 @@ name: 🔀 Open maintenance PR
 on:
   workflow_call:
     inputs:
+      dependabot-group:
+        description: Add the patch to this group's open Dependabot PR when available
+        type: string
+        default: ""
       artifact-id:
         description: ID of the maintenance patch artifact the caller uploaded in the same run
         type: string
@@ -155,7 +159,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      number: ${{ steps.pull-request.outputs.number }}
+      number: ${{ steps.push.outputs.number || steps.pull-request.outputs.number }}
     steps:
       - name: 📥 Check out repository
         uses: actions/checkout@v7.0.1
@@ -201,25 +205,74 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: ⬆️ Push maintenance branch
+        id: push
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
+          GROUP: ${{ inputs.dependabot-group }}
         run: |
           set -euo pipefail
           gh auth setup-git --hostname github.com --force
           parent=$(git rev-parse HEAD^)
-          commit=$(git rev-parse HEAD)
+          target=
+          if [[ -n "$GROUP" ]]; then
+            target=$(
+              gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$BASE" -F per_page=100 |
+                jq -rs --arg repo "$GITHUB_REPOSITORY" --arg base "$BASE" --arg prefix "dependabot/$GROUP-" '
+                  [ .[][] | select(.user.login == "dependabot[bot]" and .head.repo.full_name == $repo and
+                      .base.ref == $base and (.head.ref | startswith($prefix) and
+                      (ltrimstr($prefix) | test("^[0-9a-f]{10}$")))) ] |
+                  if length == 0 then empty
+                  elif length == 1 then .[0] | [.number, .head.ref, .head.sha] | @tsv
+                  else error("multiple Dependabot pull requests for the same group") end
+                '
+            )
+          fi
+          if [[ -n "$target" ]]; then
+            IFS=$'\t' read -r number BRANCH lease <<<"$target"
+            echo "number=$number" >>"$GITHUB_OUTPUT"
+            git fetch --no-tags origin "refs/heads/$BRANCH"
+            if [[ "$(git rev-parse FETCH_HEAD)" != "$lease" ]]; then
+              echo "::error::The Dependabot branch changed during maintenance" >&2
+              exit 1
+            fi
+            # Merge whole files without checking out PR code or matching patch hunks at a different offset.
+            export GIT_INDEX_FILE="$RUNNER_TEMP/dependabot.index"
+            # --aggressive resolves clean deletions and leaves modify/delete conflicts for the check below.
+            git read-tree -i -m --aggressive "$parent" "$lease" HEAD
+            git diff --cached --name-only --diff-filter=U -z >"$RUNNER_TEMP/conflicts"
+            while IFS= read -r -d '' path; do
+              # Reuse Nab stamps only if the same pins still have the same cutoff policy.
+              if [[ "$path" == pylock.toml || "$path" == pylock.*.toml ]] &&
+                git diff --quiet "$lease" HEAD -- pyproject.toml nab.toml &&
+                git diff --quiet \
+                  -I '^(created-at|all-inputs-sha256|selection-inputs-sha256) = ' "$lease" HEAD -- "$path"; then
+                git restore --staged --source="$lease" -- "$path"
+              else
+                echo "::error::Maintenance patch conflicts with the Dependabot branch" >&2
+                exit 1
+              fi
+            done <"$RUNNER_TEMP/conflicts"
+            tree=$(git write-tree)
+            if [[ "$tree" == "$(git rev-parse "$lease^{tree}")" ]]; then
+              echo "Dependabot PR #$number already contains this patch"
+              exit 0
+            fi
+            commit=$(git log -1 --format=%B | git commit-tree "$tree" -p "$lease")
+          else
+            commit=$(git rev-parse HEAD)
+            lease=$(git rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" || true)
+          fi
           branch_ref="refs/heads/$BRANCH"
-          lease=$(git rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" || true)
           for delay in 1 2 4 0; do
             base_ref=$(git ls-remote --exit-code origin "refs/heads/$BASE")
             if [[ "${base_ref%%$'\t'*}" != "$parent" ]]; then
               echo "::error::The target branch advanced after patch validation" >&2
               exit 1
             fi
-            echo "Pushing $BRANCH, replacing any earlier maintenance commit (force with lease)"
-            if output=$(git push --force-with-lease="$branch_ref:$lease" origin "HEAD:$branch_ref" 2>&1); then
+            echo "Pushing $BRANCH with a lease"
+            if output=$(git push --force-with-lease="$branch_ref:$lease" origin "$commit:$branch_ref" 2>&1); then
               printf '%s\n' "$output"
               exit 0
             else
@@ -244,6 +297,7 @@ jobs:
         run: printf '%s\n' "$BODY" >"$RUNNER_TEMP/pull-request.md"
       - name: 🔀 Write maintenance pull request
         id: pull-request
+        if: steps.push.outputs.number == ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ inputs.base }}

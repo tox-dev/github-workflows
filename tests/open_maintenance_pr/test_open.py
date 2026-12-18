@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from conftest import WORKFLOWS, JsonObject, at, load_yaml, mapping, run, run_workflow_step, steps, text
+from conftest import WORKFLOWS, JsonObject, at, load_yaml, mapping, run, run_workflow_step, step, steps, text
 
 if TYPE_CHECKING:
     import subprocess
@@ -251,7 +251,7 @@ def test_push_requires_the_validated_target(
         "⬆️ Push maintenance branch",
         cwd=repository,
         runner_temp=tmp_path,
-        values={"inputs.base": "main", "inputs.branch": "automation/maintenance"},
+        values={"inputs.base": "main", "inputs.branch": "automation/maintenance", "inputs.dependabot-group": ""},
         env={"GH_TOKEN": "", "PATH": f"{tmp_path}:{os.environ['PATH']}"},
     )
     remote_branch = run(repository, "git", "ls-remote", "origin", "refs/heads/automation/maintenance").stdout
@@ -274,10 +274,6 @@ def test_existing_pull_request_is_updated(repository: Path, tmp_path: Path) -> N
             "\t--add-label\tskip news\t--add-label\tdependencies"
         )
     ]
-
-
-def pull(number: int, *, branch: str = "automation/maintenance", repo: str = "tox-dev/fixture") -> JsonObject:
-    return {"number": number, "head": {"repo": {"full_name": repo}, "ref": branch}, "base": {"ref": "main"}}
 
 
 def open_pull_request(
@@ -318,6 +314,10 @@ def fake_gh(bin_dir: Path) -> Path:
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return bin_dir / "gh.log"
+
+
+def pull(number: int, *, branch: str = "automation/maintenance", repo: str = "tox-dev/fixture") -> JsonObject:
+    return {"number": number, "head": {"repo": {"full_name": repo}, "ref": branch}, "base": {"ref": "main"}}
 
 
 def test_missing_pull_request_is_opened(repository: Path, tmp_path: Path) -> None:
@@ -383,3 +383,182 @@ def test_body_step_writes_the_requested_pull_request_body(repository: Path, tmp_
     )
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "pull-request.md").read_text() == "Refresh release tools.\n"
+
+
+def test_only_one_writer_runs(workflow: JsonObject) -> None:
+    assert at(workflow, "on", "workflow_call", "inputs", "dependabot-group", "default") == ""
+    assert step(workflow, "open", "🔀 Write maintenance pull request")["if"] == "steps.push.outputs.number == ''"
+
+
+@pytest.fixture
+def dependabot(repository: Path, tmp_path: Path) -> JsonObject:
+    branch = "dependabot/dependencies-29c98072ef"
+    run(repository, "git", "switch", "-c", branch)
+    (repository / "hook.yaml").write_text("rev: v2\n")
+    run(repository, "git", "add", "hook.yaml")
+    run(repository, "git", "commit", "-m", "Update hook")
+    remote = tmp_path / "remote.git"
+    run(repository, "git", "clone", "--bare", ".", str(remote))
+    run(repository, "git", "remote", "add", "origin", str(remote))
+    head = run(repository, "git", "rev-parse", "HEAD").stdout.strip()
+    run(repository, "git", "switch", "main")
+    (repository / "pylock.toml").write_text("lock-version = '2.0'\ncreated-at = 2026-12-01T00:00:00Z\n")
+    run(repository, "git", "commit", "-am", "Refresh lock")
+    return {
+        "number": 18,
+        "user": {"login": "dependabot[bot]"},
+        "head": {"repo": {"full_name": "tox-dev/fixture"}, "ref": branch, "sha": head},
+        "base": {"ref": "main"},
+    }
+
+
+def test_append_preserves_the_dependency_commit(repository: Path, tmp_path: Path, dependabot: JsonObject) -> None:
+    result, outputs = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == 0, result.stderr
+    assert outputs == {"number": "18"}
+    remote = tmp_path / "remote.git"
+    assert run(remote, "git", "rev-parse", "HEAD^").stdout.strip() == at(dependabot, "head", "sha")
+    assert run(remote, "git", "show", "HEAD:pylock.toml").stdout == (repository / "pylock.toml").read_text()
+    assert run(remote, "git", "show", "HEAD:hook.yaml").stdout == "rev: v2\n"
+    assert not (repository / "hook.yaml").exists()
+    head = run(remote, "git", "rev-parse", "HEAD").stdout.strip()
+    mapping(dependabot["head"])["sha"] = head
+    result, outputs = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == 0, result.stderr
+    assert outputs == {"number": "18"}
+    assert run(remote, "git", "rev-parse", "HEAD").stdout.strip() == head
+
+
+def append_patch(
+    repository: Path, tmp_path: Path, pulls: list[JsonObject]
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    log = fake_gh(tmp_path)
+    pulls_file = tmp_path / "pulls.json"
+    pulls_file.write_text(json.dumps(pulls))
+    return run_workflow_step(
+        _WORKFLOW,
+        "open",
+        "⬆️ Push maintenance branch",
+        cwd=repository,
+        runner_temp=tmp_path,
+        values=values(tmp_path, **{"inputs.dependabot-group": "dependencies"}),
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "GH_LOG": str(log), "FAKE_PULLS": str(pulls_file)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "field", "value"),
+    [
+        pytest.param("head", "repo", {"full_name": "someone/fork"}, id="fork"),
+        pytest.param("user", "login", "other[bot]", id="wrong-author"),
+        pytest.param("base", "ref", "other", id="other-base"),
+        pytest.param("head", "ref", "dependabot/dependencies-extra-1234567890", id="other-group"),
+        pytest.param("head", "ref", "dependabot/pip/requests-1", id="individual"),
+    ],
+)
+def test_unrelated_pr_uses_regular_branch(
+    repository: Path, tmp_path: Path, dependabot: JsonObject, key: str, field: str, value: str | JsonObject
+) -> None:
+    mapping(dependabot[key])[field] = value
+    result, outputs = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == 0, result.stderr
+    assert outputs == {}
+    assert (
+        run(tmp_path / "remote.git", "git", "rev-parse", "automation/maintenance").stdout
+        == run(repository, "git", "rev-parse", "HEAD").stdout
+    )
+    assert run(tmp_path / "remote.git", "git", "rev-parse", "HEAD").stdout.strip() == at(dependabot, "head", "sha")
+
+
+def test_reject_ambiguous_group(repository: Path, tmp_path: Path, dependabot: JsonObject) -> None:
+    result, _ = append_patch(repository, tmp_path, [dependabot, dependabot | {"number": 19}])
+    assert result.returncode != 0
+    assert "multiple Dependabot pull requests" in result.stderr
+
+
+def test_reject_changed_dependabot_head(repository: Path, tmp_path: Path, dependabot: JsonObject) -> None:
+    head = mapping(dependabot["head"])
+    before = head["sha"]
+    head["sha"] = "0" * 40
+    result, _ = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode != 0
+    assert "branch changed during maintenance" in result.stderr
+    assert run(tmp_path / "remote.git", "git", "rev-parse", "HEAD").stdout.strip() == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(("update-index", "--chmod=+x", "pylock.toml"), id="executable"),
+        pytest.param(("rm", "pylock.toml"), id="deleted"),
+    ],
+)
+def test_conflicting_patch_leaves_the_branch_intact(
+    repository: Path, tmp_path: Path, dependabot: JsonObject, change: tuple[str, ...]
+) -> None:
+    remote = tmp_path / "remote.git"
+    run(repository, "git", "switch", text(at(dependabot, "head", "ref")))
+    run(repository, "git", *change)
+    run(repository, "git", "commit", "-m", "Different lock")
+    run(repository, "git", "push", "origin", "HEAD")
+    head = run(repository, "git", "rev-parse", "HEAD").stdout.strip()
+    mapping(dependabot["head"])["sha"] = head
+    run(repository, "git", "switch", "--discard-changes", "main")
+    result, _ = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode != 0
+    assert "conflicts with the Dependabot branch" in result.stderr
+    assert run(remote, "git", "rev-parse", "HEAD").stdout.strip() == head
+
+
+def test_clean_deletion_is_published(repository: Path, tmp_path: Path, dependabot: JsonObject) -> None:
+    run(repository, "git", "rm", "docs/readme.md")
+    run(repository, "git", "commit", "--amend", "--no-edit")
+    result, outputs = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == 0, result.stderr
+    assert outputs == {"number": "18"}
+    assert run(tmp_path / "remote.git", "git", "ls-tree", "HEAD", "docs/readme.md").stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("project", "expected_status"),
+    [
+        pytest.param('[project]\nname = "example"\n', 0, id="only-stamp"),
+        pytest.param('[project]\nname = "example"\n[tool.nab]\nuploaded-prior-to = "P7D"\n', 1, id="new-cutoff"),
+    ],
+)
+def test_refresh_ignores_only_stamp_changes(
+    repository: Path, tmp_path: Path, dependabot: JsonObject, project: str, expected_status: int
+) -> None:
+    result, _ = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == 0, result.stderr
+    remote = tmp_path / "remote.git"
+    head = run(remote, "git", "rev-parse", "HEAD").stdout.strip()
+    mapping(dependabot["head"])["sha"] = head
+    (repository / "pylock.toml").write_text("lock-version = '2.0'\ncreated-at = 2026-12-15T00:00:00Z\n")
+    (repository / "pyproject.toml").write_text(project)
+    run(repository, "git", "commit", "--amend", "-a", "--no-edit")
+    result, outputs = append_patch(repository, tmp_path, [dependabot])
+    assert result.returncode == expected_status, result.stderr
+    assert outputs == {"number": "18"}
+    assert run(remote, "git", "rev-parse", "HEAD").stdout.strip() == head
+
+
+def test_repeated_context_updates_the_correct_section(repository: Path, tmp_path: Path) -> None:
+    versions = repository / "versions.md"
+    versions.write_text("a\nb\nc\n1.0\nd\ne\nf\n\na\nb\nc\n2.0\nd\ne\nf\n")
+    run(repository, "git", "add", "versions.md")
+    run(repository, "git", "commit", "-m", "Add sections")
+    remote = tmp_path / "remote.git"
+    branch = "dependabot/dependencies-29c98072ef"
+    run(repository, "git", "branch", branch)
+    run(repository, "git", "clone", "--bare", ".", str(remote))
+    run(repository, "git", "remote", "add", "origin", str(remote))
+    pr = pull(18, branch=branch)
+    pr["user"] = {"login": "dependabot[bot]"}
+    mapping(pr["head"])["sha"] = run(repository, "git", "rev-parse", "HEAD").stdout.strip()
+    versions.write_text(versions.read_text().replace("1.0", "2.0"))
+    run(repository, "git", "commit", "-am", "Update first version")
+    result, outputs = append_patch(repository, tmp_path, [pr])
+    assert result.returncode == 0, result.stderr
+    assert outputs == {"number": "18"}
+    assert run(remote, "git", "show", f"{branch}:versions.md").stdout == versions.read_text()

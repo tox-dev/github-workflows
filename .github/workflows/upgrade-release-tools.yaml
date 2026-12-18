@@ -2,6 +2,10 @@ name: Upgrade release tools
 on:
   workflow_call:
     inputs:
+      dependabot-group:
+        description: Add the lock refresh to this group's open Dependabot PR when available
+        type: string
+        default: ""
       additional-lock:
         description: Optional secondary pylock basename for a separate build matrix
         type: string
@@ -108,6 +112,7 @@ jobs:
         nab.toml
         ${{ inputs.additional-lock }}
       branch: automation/update-release-tools
+      dependabot-group: ${{ inputs.dependabot-group }}
       title: ${{ inputs.pull-request-title }}
       body: ${{ inputs.pull-request-body }}
       labels: |
